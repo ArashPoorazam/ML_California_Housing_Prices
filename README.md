@@ -21,3 +21,13 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 ```
 uv run main.py
 ```
+
+## Run the model
+```
+uv run model.py
+```
+## Plot the data
+```
+uv run plot.py
+```
+Read `reports.md` for more information about the model and the data
