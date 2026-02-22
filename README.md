@@ -17,7 +17,7 @@ windows:
 ```
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
-2. run the project, it will install dependencies automatocly.
+2. run the project, it will install dependencies automatically.
 ```
 uv run main.py
 ```
