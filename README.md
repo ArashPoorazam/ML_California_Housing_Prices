@@ -30,4 +30,12 @@ uv run model.py
 ```
 uv run plot.py
 ```
-Read `reports.md` for more information about the model and the data
+- Read `reports.md` for more information about the model and the data
+
+- Read `pyproject.toml` to see dependencies
+
+- cache_dir directory is for caching different hyperparameters
+
+- dataset directory is downloaded California Housing Prices dataset
+
+- graphs directory is for generated graphs from `plot.py`

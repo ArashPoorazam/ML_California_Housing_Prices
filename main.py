@@ -32,7 +32,7 @@ assert sys.version_info >= (3, 10)
 assert Version(sklearn.__version__) >= Version("1.6.1")
 
 
-# confidence
+# log and build the best model
 def main():
     housing_full = load_housing_data()
 
@@ -77,7 +77,7 @@ def main():
         StandardScaler()
     )
 
-    cluster_simil = ClusterSimilarity(n_clusters=45, gamma=1., random_state=42)
+    cluster_simil = ClusterSimilarity(n_clusters=44, gamma=1., random_state=42)
 
     default_num_pipeline = make_pipeline(SimpleImputer(strategy="median"), StandardScaler())
     preprocessing = ColumnTransformer(
@@ -96,7 +96,7 @@ def main():
     full_pipeline = Pipeline(
         [
             ("preprocessing", preprocessing),
-            ("random_forest", RandomForestRegressor(random_state=42, n_jobs=5, max_features=9)),
+            ("random_forest", RandomForestRegressor(random_state=42, n_jobs=5, max_features=6)),
         ], 
         memory="cache_dir"   # <-- caching enabled | ( rm -rf cache_dir ) <-- for removing cache
     )
@@ -110,7 +110,7 @@ def main():
     rnd_search = RandomizedSearchCV(
         full_pipeline, 
         param_distributions=param_distribs, 
-        n_iter=20, 
+        n_iter=10, 
         cv=3,
         scoring='neg_root_mean_squared_error', 
         random_state=42,
@@ -121,28 +121,24 @@ def main():
     # test
     predictions = rnd_search.predict(test_data)
     test_rmse  = root_mean_squared_error(test_labels, predictions)
-    print(test_rmse)
 
     # resaults
     cv_res = pd.DataFrame(rnd_search.cv_results_)
     cv_res.sort_values(by="mean_test_score", ascending=False, inplace=True)
     print(f"\nFull resualt:\n{cv_res.head()}")
 
-    print(f"\ncroess validation des:\n{rnd_search.best_params_}")
+    print(f"\ncroess validation prams:\n{rnd_search.best_params_}")
 
     # Analyzing the Best Models and Their Errors
     final_model: Pipeline = rnd_search.best_estimator_ # type: ignore
     feature_importances = final_model["random_forest"].feature_importances_ # type: ignore
-    print(f"\nfeature importance:\n{feature_importances.round(2)}")
 
-    # sort these importance scores in descending order and display them next to their
-    # corresponding attribute names:
+    # sort feature importance scores 
     feature_names = final_model.named_steps["preprocessing"].get_feature_names_out()
     importance_df = pd.DataFrame({
         "feature": feature_names,
         "importance": feature_importances
     })
-
     importance_df = importance_df.sort_values("importance", ascending=False)
 
     print(f"\nImportant features:\n{importance_df.to_string(index=False)}")
@@ -161,9 +157,10 @@ def main():
     )
     rmse_lower, rmse_upper = boot_result.confidence_interval
     print(f"\nrmse_lower: {rmse_lower}")
-    print(f"\nrmse_upper: {rmse_upper}")
+    print(f"rmse_upper: {rmse_upper}")
+    print(f"rmse: {test_rmse}")
 
-    joblib.dump(final_model, "my_california_housing_model.pkl")
+    joblib.dump(final_model, "best_model.pkl")
     
 
 
@@ -179,8 +176,7 @@ def ratio_name(function_transformer, feature_names_in):
 def ratio_pipeline():
     return make_pipeline(
         SimpleImputer(strategy="median"),
-        FunctionTransformer(column_ratio, 
-        feature_names_out=ratio_name),
+        FunctionTransformer(column_ratio, feature_names_out=ratio_name),
         StandardScaler(),
     )   
 
