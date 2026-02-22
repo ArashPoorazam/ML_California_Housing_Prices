@@ -5,25 +5,20 @@ import pandas as pd
 import sklearn
 import tarfile
 import urllib.request
-import matplotlib.pyplot as plt
 
 from scipy import stats
 from pathlib import Path
 from scipy.stats import randint
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import root_mean_squared_error
-from sklearn.compose import ColumnTransformer, make_column_selector, make_column_transformer
+from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.pipeline import Pipeline, make_pipeline
 from packaging.version import Version
 from sklearn.preprocessing import OneHotEncoder, StandardScaler, FunctionTransformer
 from sklearn.model_selection import StratifiedShuffleSplit
-from sklearn.metrics.pairwise import rbf_kernel
+from sklearn.feature_selection import SelectFromModel
 
-from sklearn.tree import DecisionTreeRegressor
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import cross_val_score
-from sklearn.model_selection import GridSearchCV
 from sklearn.model_selection import RandomizedSearchCV
 
 from CustomTransformations import ClusterSimilarity
@@ -42,6 +37,7 @@ def main():
         labels=[1, 2, 3, 4, 5]
     )
     
+    # we only use one in this codebase anyway
     splitter = StratifiedShuffleSplit(n_splits=10, test_size=0.2, random_state=42)
     strat_splits = []
     for train_index, test_index in splitter.split(housing_full, housing_full["income_cat"]):
@@ -118,18 +114,14 @@ def main():
     )
     rnd_search.fit(training_data, training_labels)
 
-    # test
-    predictions = rnd_search.predict(test_data)
-    test_rmse  = root_mean_squared_error(test_labels, predictions)
-
-    # resaults
+    # hyperparameters search resaults
     cv_res = pd.DataFrame(rnd_search.cv_results_)
     cv_res.sort_values(by="mean_test_score", ascending=False, inplace=True)
     print(f"\nFull resualt:\n{cv_res.head()}")
 
     print(f"\ncroess validation prams:\n{rnd_search.best_params_}")
 
-    # Analyzing the Best Models and Their Errors
+    # Analyzing the Best Models and features
     final_model: Pipeline = rnd_search.best_estimator_ # type: ignore
     feature_importances = final_model["random_forest"].feature_importances_ # type: ignore
 
@@ -143,29 +135,69 @@ def main():
 
     print(f"\nImportant features:\n{importance_df.to_string(index=False)}")
 
+    # select most useful features
+    selector = SelectFromModel(
+        final_model.named_steps["random_forest"],
+        threshold="median",
+        prefit=True
+    )
+
+    # preprocess training data
+    X_train_prepared = final_model.named_steps["preprocessing"].transform(training_data)
+    X_train_reduced = selector.transform(X_train_prepared)
+
+    # preprocess test data
+    X_test_prepared = final_model.named_steps["preprocessing"].transform(test_data)
+    X_test_reduced = selector.transform(X_test_prepared)
+
+    selected_mask = selector.get_support()
+    selected_features = feature_names[selected_mask]
+
+    print(f"\nSelected features ({len(selected_features)}):")
+    print(selected_features)
+
+    # retrain reduced model
+    reduced_model = RandomForestRegressor(
+        **final_model.named_steps["random_forest"].get_params()
+    )
+
+    reduced_model.fit(X_train_reduced, training_labels)
+
+    # RMSE training set
+    train_predictions = reduced_model.predict(X_train_reduced)
+    training_rmse = root_mean_squared_error(training_labels, train_predictions)
+
+    # RMSE test set
+    test_predictions = reduced_model.predict(X_test_reduced)
+    test_rmse = root_mean_squared_error(test_labels, test_predictions)
+
     # Confidence
     confidence = 0.95
 
-    predictions = final_model.predict(test_data) 
-    squared_errors = (predictions - test_labels) ** 2
+    predictions = final_model.predict(test_data)
+    squared_errors = (predictions - test_labels.to_numpy()) ** 2
 
     boot_result = stats.bootstrap(
-        [squared_errors], 
-        rmse,
-        confidence_level=confidence, 
-        rng=np.random.default_rng(42)
+        (squared_errors,),
+        rmse_from_squared_errors,
+        confidence_level=0.95,
+        rng=np.random.default_rng(42),
     )
-    rmse_lower, rmse_upper = boot_result.confidence_interval
+
+    rmse_lower = boot_result.confidence_interval.low
+    rmse_upper = boot_result.confidence_interval.high
+
+    print(f"\ntraining set rmse: {training_rmse}")
     print(f"\nrmse_lower: {rmse_lower}")
     print(f"rmse_upper: {rmse_upper}")
-    print(f"rmse: {test_rmse}")
+    print(f"test set rmse: {test_rmse}")
 
     joblib.dump(final_model, "best_model.pkl")
-    
 
 
-def rmse(squared_errors):
-    return np.sqrt(np.mean(squared_errors))
+
+def rmse_from_squared_errors(data, axis):
+    return np.sqrt(np.mean(data, axis=axis))
     
 def column_ratio(X):
     return X[:, [0]] / X[:, [1]]
